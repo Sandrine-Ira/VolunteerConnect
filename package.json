@@ -1,0 +1,24 @@
+{
+  "name": "volunteerconnect",
+  "version": "1.0.0",
+  "description": "Volunteer Management and Community Engagement Platform",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Sandrine-Ira/VolunteerConnect.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Sandrine-Ira/VolunteerConnect/issues"
+  },
+  "homepage": "https://github.com/Sandrine-Ira/VolunteerConnect#readme",
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}
