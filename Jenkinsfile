@@ -24,7 +24,7 @@ pipeline {
 
         stage('Security Scanning') {
             steps {
-                sh 'semgrep scan --config p/security-audit --error .'
+                sh '/var/lib/jenkins/.local/bin/semgrep scan --config p/security-audit --error .'
             }
         }
 
