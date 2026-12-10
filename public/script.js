@@ -2,7 +2,7 @@
 document.addEventListener('DOMContentLoaded', () => {
     const pages = [
         'home', 'opportunities', 'about',
-        'register', 'login', 'dashboard'
+        'register', 'login', 'dashboard', 'admin'
     ];
 
     let currentUser = null;
@@ -63,7 +63,10 @@ document.addEventListener('DOMContentLoaded', () => {
     function updateNavigation() {
         $('#guestActions').classList.toggle('hidden', Boolean(currentUser));
         $('#userActions').classList.toggle('hidden', !currentUser);
-        $('#dashboardNav').classList.toggle('hidden', !currentUser);
+        $('#dashboardNav').classList.toggle('hidden', !currentUser || currentUser.role === 'admin');
+        $('#adminNav').classList.toggle('hidden', !currentUser || currentUser.role !== 'admin');
+        if (currentUser && currentUser.role === 'organization') $('#dashboardNav').textContent = 'Organization Workspace';
+        else if (currentUser) $('#dashboardNav').textContent = 'My Workspace';
 
         if (currentUser) {
             $('#welcomeUser').textContent = `Hello, ${currentUser.full_name}`;
@@ -76,9 +79,8 @@ document.addEventListener('DOMContentLoaded', () => {
     function navigate(page) {
         if (!pages.includes(page)) page = 'home';
 
-        if (page === 'dashboard' && !currentUser) {
-            page = 'login';
-        }
+        if (page === 'dashboard' && !currentUser) page = 'login';
+        if (page === 'admin' && (!currentUser || currentUser.role !== 'admin')) page = currentUser ? 'dashboard' : 'login';
 
         document.querySelectorAll('.page').forEach(section => {
             section.classList.add('hidden');
@@ -98,8 +100,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (page === 'opportunities') loadOpportunities();
         if (page === 'dashboard') loadDashboard();
+        if (page === 'admin') loadAdminWorkspace();
 
-        history.replaceState(null, '', `#${page}`);
+        if (location.hash !== `#${page}`) history.pushState({ page }, '', `#${page}`);
     }
 
     // Navigation buttons and links
@@ -599,6 +602,73 @@ document.addEventListener('DOMContentLoaded', () => {
 
     $('#closeApplications').addEventListener('click', () => {
         $('#applicationsDialog').close();
+    });
+
+    
+    // ---------- ADMINISTRATOR WORKSPACE ----------
+    async function loadAdminWorkspace() {
+        if (!currentUser || currentUser.role !== 'admin') return navigate('dashboard');
+        $('#adminStats').innerHTML = '<p class="loading-message">Loading platform statistics...</p>';
+        try {
+            const [overview, users, opportunities] = await Promise.all([
+                api('/api/admin/overview'),
+                api('/api/admin/users'),
+                api('/api/admin/opportunities')
+            ]);
+            $('#adminStats').innerHTML = [
+                ['Registered users', overview.users.total],
+                ['Active accounts', overview.users.active],
+                ['Opportunities', overview.opportunities.total],
+                ['Applications', overview.applications.total]
+            ].map(([label, value]) => `<article class="stat-card"><span>${label}</span><strong>${Number(value)}</strong></article>`).join('');
+            renderAdminUsers(users.users || []);
+            renderAdminOpportunities(opportunities.opportunities || []);
+        } catch (error) { showToast(error.message, 'error'); }
+    }
+    function renderAdminUsers(users) {
+        const box = $('#adminUsers');
+        if (!users.length) { box.innerHTML = '<p class="empty-state">No accounts found.</p>'; return; }
+        box.innerHTML = `<table class="admin-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead><tbody>${users.map(u => `<tr><td>${escapeHTML(u.full_name)}</td><td>${escapeHTML(u.email)}</td><td>${escapeHTML(u.role)}</td><td><span class="status-pill ${u.is_active ? 'active' : 'inactive'}">${u.is_active ? 'Active' : 'Inactive'}</span></td><td>${Number(u.id) === Number(currentUser.id) ? 'You' : `<button class="button ${u.is_active ? 'button-outline' : 'button-primary'} button-small" data-admin-user="${Number(u.id)}" data-active="${u.is_active ? 'false' : 'true'}">${u.is_active ? 'Deactivate' : 'Activate'}</button>`}</td></tr>`).join('')}</tbody></table>`;
+    }
+    function renderAdminOpportunities(items) {
+        const box = $('#adminOpportunities');
+        if (!items.length) { box.innerHTML = '<p class="empty-state">No opportunities have been published.</p>'; return; }
+        box.innerHTML = `<table class="admin-table"><thead><tr><th>Opportunity</th><th>Organization</th><th>Applications</th><th>Action</th></tr></thead><tbody>${items.map(o => `<tr><td><strong>${escapeHTML(o.title)}</strong><small>${escapeHTML(o.location)} · ${escapeHTML(o.category)}</small></td><td>${escapeHTML(o.organization_name)}<small>${escapeHTML(o.organization_email)}</small></td><td>${Number(o.application_count)}</td><td><button class="button button-outline button-small danger-button" data-admin-opportunity="${Number(o.id)}">Remove</button></td></tr>`).join('')}</tbody></table>`;
+    }
+    async function searchAdminUsers() {
+        try {
+            const params = new URLSearchParams({ search: $('#adminUserSearch').value.trim(), role: $('#adminRoleFilter').value });
+            const result = await api('/api/admin/users?' + params);
+            renderAdminUsers(result.users || []);
+        } catch (error) { showToast(error.message, 'error'); }
+    }
+    $('#adminUserSearchButton').addEventListener('click', searchAdminUsers);
+    $('#adminUserSearch').addEventListener('keydown', e => { if (e.key === 'Enter') searchAdminUsers(); });
+    $('#adminRoleFilter').addEventListener('change', searchAdminUsers);
+    $('#refreshAdmin').addEventListener('click', loadAdminWorkspace);
+    $('#adminUsers').addEventListener('click', async e => {
+        const button = e.target.closest('[data-admin-user]');
+        if (!button) return;
+        button.disabled = true;
+        try {
+            const result = await api('/api/admin/users/' + button.dataset.adminUser + '/status', {
+                method: 'PATCH', body: JSON.stringify({ is_active: button.dataset.active === 'true' })
+            });
+            showToast(result.message); await loadAdminWorkspace();
+        } catch (error) { showToast(error.message, 'error'); button.disabled = false; }
+    });
+    $('#adminOpportunities').addEventListener('click', async e => {
+        const button = e.target.closest('[data-admin-opportunity]');
+        if (!button || !confirm('Remove this opportunity and its applications? This cannot be undone.')) return;
+        button.disabled = true;
+        try {
+            const result = await api('/api/admin/opportunities/' + button.dataset.adminOpportunity, { method: 'DELETE' });
+            showToast(result.message); await loadAdminWorkspace();
+        } catch (error) { showToast(error.message, 'error'); button.disabled = false; }
+    });
+    window.addEventListener('popstate', () => {
+        const page = location.hash.slice(1) || 'home';
+        if (pages.includes(page)) navigate(page);
     });
 
     // ---------- RESTORE LOGIN SESSION ----------
