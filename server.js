@@ -123,7 +123,7 @@ async function requireAuth(req, res, next) {
 }
 
 function isValidFutureDate(value) {
-    if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const date = new Date(value + 'T00:00:00.000Z');
     return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value &&
         value >= new Date().toISOString().slice(0, 10);
@@ -340,12 +340,16 @@ app.post(
                 category, event_date, slots
             } = req.body;
 
+            const clean = [title, description, location, category].map(value =>
+                typeof value === 'string' ? value.trim() : ''
+            );
             if (
-                !title || !description || !location ||
-                !category || !event_date
+                clean.some(value => !value) || clean[0].length > 200 ||
+                clean[2].length > 200 || clean[3].length > 100 ||
+                !isValidFutureDate(event_date)
             ) {
                 return res.status(400).json({
-                    message: 'Please complete all opportunity fields.'
+                    message: 'Complete all fields with valid details and choose today or a future event date.'
                 });
             }
 
@@ -369,10 +373,10 @@ app.post(
                  RETURNING *`,
                 [
                     req.user.id,
-                    title.trim(),
-                    description.trim(),
-                    location.trim(),
-                    category.trim(),
+                    clean[0],
+                    clean[1],
+                    clean[2],
+                    clean[3],
                     event_date,
                     numberOfSlots
                 ]
@@ -832,7 +836,7 @@ adminRouter.put('/users/:id', async (req, res) => {
     const email = String(req.body.email || '').trim().toLowerCase();
     const role = String(req.body.role || '');
     if (!Number.isInteger(id) || id < 1 || !fullName || fullName.length > 150 ||
-        !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||
+        !/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email) ||
         !['volunteer', 'organization', 'admin'].includes(role)) {
         return res.status(400).json({ message: 'Provide a valid name, email, and account type.' });
     }
