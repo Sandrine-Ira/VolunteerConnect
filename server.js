@@ -122,6 +122,13 @@ async function requireAuth(req, res, next) {
     }
 }
 
+function isValidFutureDate(value) {
+    if (typeof value !== 'string' || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+    const date = new Date(value + 'T00:00:00.000Z');
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value &&
+        value >= new Date().toISOString().slice(0, 10);
+}
+
 function requireRole(role) {
     return (req, res, next) => {
         if (!req.user || req.user.role !== role) {
@@ -419,21 +426,21 @@ app.put(
     requireRole('organization'),
     async (req, res) => {
         try {
-            const {
-                title, description, location,
-                category, event_date, slots
-            } = req.body;
-
+            const { title, description, location, category, event_date } = req.body;
+            const slots = Number(req.body.slots);
+            const fields = [title, description, location, category].map(v => typeof v === 'string' ? v.trim() : '');
+            if (fields.some(v => !v) || fields[0].length > 200 || fields[2].length > 200 ||
+                fields[3].length > 100 || !isValidFutureDate(event_date) ||
+                !Number.isInteger(slots) || slots < 1 || slots > 10000) {
+                return res.status(400).json({ message: 'Enter valid opportunity details, a future event date, and 1–10,000 volunteer places.' });
+            }
             const result = await pool.query(
-                `UPDATE opportunities
-                 SET title = $1, description = $2, location = $3,
-                     category = $4, event_date = $5, slots = $6
-                 WHERE id = $7 AND organization_id = $8
+                `UPDATE opportunities SET title=$1, description=$2, location=$3,
+                    category=$4, event_date=$5, slots=$6
+                 WHERE id=$7 AND organization_id=$8
+                   AND $6 >= (SELECT COUNT(*) FROM applications WHERE opportunity_id=$7 AND status <> 'rejected')
                  RETURNING *`,
-                [
-                    title, description, location, category,
-                    event_date, Number(slots), req.params.id, req.user.id
-                ]
+                [fields[0], fields[1], fields[2], fields[3], event_date, slots, req.params.id, req.user.id]
             );
 
             if (!result.rows.length) {
@@ -492,66 +499,50 @@ app.post(
     requireAuth,
     requireRole('volunteer'),
     async (req, res) => {
+        const client = await pool.connect();
         try {
-            const opportunity = await pool.query(
-                `SELECT id, slots FROM opportunities WHERE id = $1`,
+            await client.query('BEGIN');
+            const opportunity = await client.query(
+                'SELECT id, slots, event_date FROM opportunities WHERE id=$1 FOR UPDATE',
                 [req.params.id]
             );
-
-            if (!opportunity.rows.length) {
-                return res.status(404).json({
-                    message: 'Opportunity not found.'
-                });
+            if (!opportunity.rowCount) {
+                await client.query('ROLLBACK');
+                return res.status(404).json({ message: 'Opportunity not found.' });
             }
-
-            const existing = await pool.query(
-                `SELECT id FROM applications
-                 WHERE opportunity_id = $1 AND volunteer_id = $2`,
+            if (String(opportunity.rows[0].event_date).slice(0, 10) < new Date().toISOString().slice(0, 10)) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({ message: 'Applications are closed for this past event.' });
+            }
+            const duplicate = await client.query(
+                'SELECT id FROM applications WHERE opportunity_id=$1 AND volunteer_id=$2',
                 [req.params.id, req.user.id]
             );
-
-            if (existing.rows.length) {
-                return res.status(409).json({
-                    message: 'You have already applied for this opportunity.'
-                });
+            if (duplicate.rowCount) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({ message: 'You have already applied for this opportunity.' });
             }
-
-            const count = await pool.query(
-                `SELECT COUNT(*)::int AS total
-                 FROM applications
-                 WHERE opportunity_id = $1
-                   AND status <> 'rejected'`,
+            const count = await client.query(
+                "SELECT COUNT(*)::int AS total FROM applications WHERE opportunity_id=$1 AND status <> 'rejected'",
                 [req.params.id]
             );
-
             if (count.rows[0].total >= opportunity.rows[0].slots) {
-                return res.status(409).json({
-                    message: 'This opportunity has no remaining places.'
-                });
+                await client.query('ROLLBACK');
+                return res.status(409).json({ message: 'This opportunity has no remaining places.' });
             }
-
-            const result = await pool.query(
-                `INSERT INTO applications (opportunity_id, volunteer_id)
-                 VALUES ($1, $2)
-                 RETURNING *`,
+            const result = await client.query(
+                'INSERT INTO applications (opportunity_id, volunteer_id) VALUES ($1,$2) RETURNING *',
                 [req.params.id, req.user.id]
             );
-
-            res.status(201).json({
-                message: 'Your application has been submitted.',
-                application: result.rows[0]
-            });
+            await client.query('COMMIT');
+            res.status(201).json({ message: 'Your application has been submitted.', application: result.rows[0] });
         } catch (error) {
-            if (error.code === '23505') {
-                return res.status(409).json({
-                    message: 'You have already applied.'
-                });
-            }
-
+            await client.query('ROLLBACK');
+            if (error.code === '23505') return res.status(409).json({ message: 'You have already applied.' });
             console.error(error.message);
-            res.status(500).json({
-                message: 'Could not submit your application.'
-            });
+            res.status(500).json({ message: 'Could not submit your application.' });
+        } finally {
+            client.release();
         }
     }
 );
@@ -808,6 +799,7 @@ adminRouter.patch('/users/:id/status', async (req, res) => {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock(684201)');
         const target = await client.query('SELECT id, role, is_active FROM users WHERE id = $1 FOR UPDATE', [id]);
         if (!target.rows.length) {
             await client.query('ROLLBACK');
@@ -839,19 +831,43 @@ adminRouter.put('/users/:id', async (req, res) => {
     const fullName = String(req.body.full_name || '').trim();
     const email = String(req.body.email || '').trim().toLowerCase();
     const role = String(req.body.role || '');
-    if (!Number.isInteger(id) || id < 1 || !fullName || fullName.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !['volunteer','organization','admin'].includes(role)) {
+    if (!Number.isInteger(id) || id < 1 || !fullName || fullName.length > 150 ||
+        !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) ||
+        !['volunteer', 'organization', 'admin'].includes(role)) {
         return res.status(400).json({ message: 'Provide a valid name, email, and account type.' });
     }
+    const client = await pool.connect();
     try {
-        if (id === Number(req.user.id) && role !== 'admin') return res.status(400).json({ message: 'You cannot remove your own administrator role.' });
-        const result = await pool.query('UPDATE users SET full_name=$1,email=$2,role=$3 WHERE id=$4 RETURNING id,full_name,email,role,is_active,created_at', [fullName,email,role,id]);
-        if (!result.rowCount) return res.status(404).json({ message: 'User not found.' });
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock(684201)');
+        const target = await client.query('SELECT id,role,is_active FROM users WHERE id=$1 FOR UPDATE', [id]);
+        if (!target.rowCount) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ message: 'User not found.' });
+        }
+        if (id === Number(req.user.id) && role !== 'admin') {
+            await client.query('ROLLBACK');
+            return res.status(400).json({ message: 'You cannot remove your own administrator role.' });
+        }
+        if (target.rows[0].role === 'admin' && target.rows[0].is_active && role !== 'admin') {
+            const admins = await client.query("SELECT COUNT(*)::int AS total FROM users WHERE role='admin' AND is_active=TRUE");
+            if (admins.rows[0].total <= 1) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({ message: 'The last active administrator cannot be changed to another role.' });
+            }
+        }
+        const result = await client.query(
+            'UPDATE users SET full_name=$1,email=$2,role=$3 WHERE id=$4 RETURNING id,full_name,email,role,is_active,created_at',
+            [fullName,email,role,id]
+        );
+        await client.query('COMMIT');
         res.json({ message: 'User details updated.', user: result.rows[0] });
     } catch (error) {
+        await client.query('ROLLBACK');
         if (error.code === '23505') return res.status(409).json({ message: 'That email address is already in use.' });
         console.error(error.message);
         res.status(500).json({ message: 'Could not update user.' });
-    }
+    } finally { client.release(); }
 });
 adminRouter.delete('/users/:id', async (req, res) => {
     const id = Number(req.params.id);
@@ -860,6 +876,7 @@ adminRouter.delete('/users/:id', async (req, res) => {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock(684201)');
         const target = await client.query('SELECT id,role,is_active FROM users WHERE id=$1 FOR UPDATE', [id]);
         if (!target.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ message: 'User not found.' }); }
         if (target.rows[0].role === 'admin' && target.rows[0].is_active) {
@@ -877,16 +894,32 @@ adminRouter.delete('/users/:id', async (req, res) => {
 });
 adminRouter.put('/opportunities/:id', async (req, res) => {
     const id = Number(req.params.id);
-    const { title, description, location, category, event_date } = req.body;
+    const title = typeof req.body.title === 'string' ? req.body.title.trim() : '';
+    const description = typeof req.body.description === 'string' ? req.body.description.trim() : '';
+    const location = typeof req.body.location === 'string' ? req.body.location.trim() : '';
+    const category = typeof req.body.category === 'string' ? req.body.category.trim() : '';
+    const eventDate = req.body.event_date;
     const slots = Number(req.body.slots);
-    if (!Number.isInteger(id) || id < 1 || !title || !description || !location || !category || !event_date || !Number.isInteger(slots) || slots < 1 || slots > 10000) {
-        return res.status(400).json({ message: 'Complete all opportunity fields with valid values.' });
+    if (!Number.isInteger(id) || id < 1 || !title || title.length > 200 ||
+        !description || !location || location.length > 200 || !category || category.length > 100 ||
+        !isValidFutureDate(eventDate) || !Number.isInteger(slots) || slots < 1 || slots > 10000) {
+        return res.status(400).json({ message: 'Enter valid opportunity details, a future event date, and 1–10,000 volunteer places.' });
     }
     try {
-        const result = await pool.query('UPDATE opportunities SET title=$1,description=$2,location=$3,category=$4,event_date=$5,slots=$6 WHERE id=$7 RETURNING *', [String(title).trim(),String(description).trim(),String(location).trim(),String(category).trim(),event_date,slots,id]);
-        if (!result.rowCount) return res.status(404).json({ message: 'Opportunity not found.' });
+        const result = await pool.query(
+            `UPDATE opportunities SET title=$1,description=$2,location=$3,category=$4,event_date=$5,slots=$6
+             WHERE id=$7 AND $6 >= (SELECT COUNT(*) FROM applications WHERE opportunity_id=$7 AND status <> 'rejected')
+             RETURNING *`,
+            [title,description,location,category,eventDate,slots,id]
+        );
+        if (!result.rowCount) return res.status(404).json({
+            message: 'Opportunity not found, or capacity is below existing non-rejected applications.'
+        });
         res.json({ message: 'Opportunity updated.', opportunity: result.rows[0] });
-    } catch (error) { console.error(error.message); res.status(500).json({ message: 'Could not update opportunity.' }); }
+    } catch (error) {
+        console.error(error.message);
+        res.status(500).json({ message: 'Could not update opportunity.' });
+    }
 });
 adminRouter.get('/applications', async (req, res) => {
     try {
