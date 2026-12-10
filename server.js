@@ -100,17 +100,26 @@ function clearSessionCookie(res) {
     });
 }
 
-function requireAuth(req, res, next) {
+async function requireAuth(req, res, next) {
     const session = readSession(req);
-
     if (!session) {
-        return res.status(401).json({
-            message: 'Please log in to continue.'
-        });
+        return res.status(401).json({ message: 'Please log in to continue.' });
     }
-
-    req.user = session;
-    next();
+    try {
+        const result = await pool.query(
+            'SELECT id, full_name, email, role, is_active FROM users WHERE id = $1',
+            [session.id]
+        );
+        if (!result.rows.length || !result.rows[0].is_active) {
+            clearSessionCookie(res);
+            return res.status(401).json({ message: 'Your account is unavailable. Please contact an administrator.' });
+        }
+        req.user = result.rows[0];
+        next();
+    } catch (error) {
+        console.error('Authentication check failed:', error.message);
+        res.status(500).json({ message: 'Unable to verify your account.' });
+    }
 }
 
 function requireRole(role) {
@@ -221,7 +230,7 @@ app.post('/login', async (req, res) => {
         }
 
         const result = await pool.query(
-            `SELECT id, full_name, email, password, role
+            `SELECT id, full_name, email, password, role, is_active
              FROM users
              WHERE email = $1`,
             [email.trim().toLowerCase()]
@@ -234,6 +243,9 @@ app.post('/login', async (req, res) => {
         }
 
         const account = result.rows[0];
+        if (account.is_active === false) {
+            return res.status(403).json({ message: 'This account is inactive. Please contact an administrator.' });
+        }
         const passwordMatches = await bcrypt.compare(
             password,
             account.password
@@ -271,16 +283,8 @@ app.post('/logout', (req, res) => {
     res.json({ message: 'You have logged out.' });
 });
 
-app.get('/api/me', (req, res) => {
-    const user = readSession(req);
-
-    if (!user) {
-        return res.status(401).json({
-            message: 'You are not logged in.'
-        });
-    }
-
-    const { id, full_name, email, role } = user;
+app.get('/api/me', requireAuth, (req, res) => {
+    const { id, full_name, email, role } = req.user;
     res.json({ user: { id, full_name, email, role } });
 });
 
@@ -702,6 +706,113 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
         });
     }
 });
+
+
+/* Administrator API: all endpoints require a current active admin account. */
+const adminRouter = express.Router();
+adminRouter.get('/overview', async (req, res) => {
+    try {
+        const [users, opportunities, applications] = await Promise.all([
+            pool.query(`SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE is_active)::int AS active,
+                COUNT(*) FILTER (WHERE NOT is_active)::int AS inactive
+                FROM users`),
+            pool.query('SELECT COUNT(*)::int AS total FROM opportunities'),
+            pool.query('SELECT COUNT(*)::int AS total FROM applications')
+        ]);
+        res.json({ users: users.rows[0], opportunities: opportunities.rows[0], applications: applications.rows[0] });
+    } catch (error) {
+        console.error(error.message);
+        res.status(500).json({ message: 'Could not load platform statistics.' });
+    }
+});
+adminRouter.get('/users', async (req, res) => {
+    try {
+        const search = `%${String(req.query.search || '').trim()}%`;
+        const role = String(req.query.role || '');
+        const result = await pool.query(
+            `SELECT id, full_name, email, role, is_active, created_at
+             FROM users
+             WHERE (full_name ILIKE $1 OR email ILIKE $1)
+               AND ($2 = '' OR role = $2)
+             ORDER BY created_at DESC LIMIT 250`,
+            [search, role]
+        );
+        res.json({ users: result.rows });
+    } catch (error) {
+        console.error(error.message);
+        res.status(500).json({ message: 'Could not load users.' });
+    }
+});
+adminRouter.patch('/users/:id/status', async (req, res) => {
+    const id = Number(req.params.id);
+    const active = req.body.is_active;
+    if (!Number.isInteger(id) || id < 1 || typeof active !== 'boolean') {
+        return res.status(400).json({ message: 'A valid user and account status are required.' });
+    }
+    if (id === Number(req.user.id) && active === false) {
+        return res.status(400).json({ message: 'You cannot deactivate your own administrator account.' });
+    }
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const target = await client.query('SELECT id, role, is_active FROM users WHERE id = $1 FOR UPDATE', [id]);
+        if (!target.rows.length) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ message: 'User not found.' });
+        }
+        if (target.rows[0].role === 'admin' && active === false) {
+            const admins = await client.query("SELECT COUNT(*)::int AS total FROM users WHERE role = 'admin' AND is_active = TRUE");
+            if (admins.rows[0].total <= 1) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({ message: 'The last active administrator cannot be deactivated.' });
+            }
+        }
+        const updated = await client.query(
+            'UPDATE users SET is_active = $1 WHERE id = $2 RETURNING id, full_name, email, role, is_active, created_at',
+            [active, id]
+        );
+        await client.query('COMMIT');
+        res.json({ message: active ? 'Account activated.' : 'Account deactivated.', user: updated.rows[0] });
+    } catch (error) {
+        await client.query('ROLLBACK');
+        console.error(error.message);
+        res.status(500).json({ message: 'Could not update account status.' });
+    } finally {
+        client.release();
+    }
+});
+adminRouter.get('/opportunities', async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT o.id, o.title, o.location, o.category, o.event_date, o.created_at,
+                    u.full_name AS organization_name, u.email AS organization_email,
+                    COUNT(a.id)::int AS application_count
+             FROM opportunities o
+             JOIN users u ON u.id = o.organization_id
+             LEFT JOIN applications a ON a.opportunity_id = o.id
+             GROUP BY o.id, u.full_name, u.email
+             ORDER BY o.created_at DESC LIMIT 250`
+        );
+        res.json({ opportunities: result.rows });
+    } catch (error) {
+        console.error(error.message);
+        res.status(500).json({ message: 'Could not load opportunities.' });
+    }
+});
+adminRouter.delete('/opportunities/:id', async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ message: 'Invalid opportunity ID.' });
+    try {
+        const result = await pool.query('DELETE FROM opportunities WHERE id = $1 RETURNING id', [id]);
+        if (!result.rowCount) return res.status(404).json({ message: 'Opportunity not found.' });
+        res.json({ message: 'Opportunity and its applications have been removed.' });
+    } catch (error) {
+        console.error(error.message);
+        res.status(500).json({ message: 'Could not remove opportunity.' });
+    }
+});
+app.use('/api/admin', requireAuth, requireRole('admin'), adminRouter);
 
 // ---------- SERVER ----------
 
