@@ -328,7 +328,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        $('#dashboardTitle').textContent =
+        $('#profileName').value = currentUser.full_name || '';\n        $('#profileEmail').value = currentUser.email || '';\n        $('#profilePassword').value = '';\n\n        $('#dashboardTitle').textContent =
             `Welcome, ${currentUser.full_name}`;
 
         $('#dashboardSubtitle').textContent =
@@ -415,9 +415,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         <p>${escapeHTML(application.organization_name)} · ${escapeHTML(application.location)}</p>
                         <small>${escapeHTML(formatDate(application.event_date))}</small>
                     </div>
-                    <span class="status-tag status-${escapeHTML(application.status)}">
-                        ${escapeHTML(application.status)}
-                    </span>
+                    <div><span class="status-tag status-${escapeHTML(application.status)}">${escapeHTML(application.status)}</span>
+                    ${application.status === 'pending' ? `<div class="item-actions"><button class="text-button danger-text" data-withdraw-application="${Number(application.id)}">Withdraw</button></div>` : ''}</div>
                 </article>
             `).join('');
         } catch (error) {
@@ -452,6 +451,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         <p>${escapeHTML(opportunity.location)} · ${escapeHTML(formatDate(opportunity.event_date))}</p>
                         <small>${Number(opportunity.application_count)} applications</small>
                         <div class="item-actions">
+                            <button class="text-button" data-edit-opportunity="${Number(opportunity.id)}">Edit</button>
                             <button class="text-button" data-view-applications="${Number(opportunity.id)}">
                                 View applications
                             </button>
@@ -502,8 +502,27 @@ document.addEventListener('DOMContentLoaded', () => {
     // ---------- VIEW APPLICATIONS AND DELETE OPPORTUNITY ----------
 
     $('#organizationOpportunities').addEventListener('click', async event => {
+        const editButton = event.target.closest('[data-edit-opportunity]');
         const viewButton = event.target.closest('[data-view-applications]');
         const deleteButton = event.target.closest('[data-delete-opportunity]');
+
+        if (editButton) {
+            const id = editButton.dataset.editOpportunity;
+            const result = await api('/api/my-opportunities').catch(error => { showToast(error.message,'error'); return null; });
+            const item = result?.opportunities?.find(o => Number(o.id) === Number(id));
+            if (!item) return;
+            const title = prompt('Opportunity title:', item.title); if (title === null) return;
+            const description = prompt('Description:', item.description); if (description === null) return;
+            const location = prompt('Location:', item.location); if (location === null) return;
+            const category = prompt('Category:', item.category); if (category === null) return;
+            const event_date = prompt('Event date (YYYY-MM-DD):', String(item.event_date).slice(0,10)); if (event_date === null) return;
+            const slots = prompt('Volunteer places:', item.slots); if (slots === null) return;
+            try {
+                const updated = await api('/api/opportunities/' + id, { method:'PUT', body:JSON.stringify({title,description,location,category,event_date,slots}) });
+                showToast(updated.message); await loadDashboard();
+            } catch(error) { showToast(error.message,'error'); }
+            return;
+        }
 
         if (viewButton) {
             const opportunityId = viewButton.dataset.viewApplications;
@@ -543,6 +562,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                     data-update-application="${Number(application.id)}"
                                     data-status="rejected">Reject</button>
                             ` : ''}
+                            <button class="text-button danger-text" data-org-delete-application="${Number(application.id)}">Delete application</button>
                         </div>
                     </article>
                 `).join('');
@@ -572,6 +592,13 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     $('#modalApplications').addEventListener('click', async event => {
+        const deleteButton = event.target.closest('[data-org-delete-application]');
+        if (deleteButton) {
+            if (!confirm('Delete this application?')) return;
+            try { const out = await api('/api/applications/' + deleteButton.dataset.orgDeleteApplication,{method:'DELETE'}); showToast(out.message); const openOpportunity = $('#organizationOpportunities [data-view-applications]'); if(openOpportunity) openOpportunity.click(); await loadDashboard(); }
+            catch(error){ showToast(error.message,'error'); }
+            return;
+        }
         const button = event.target.closest('[data-update-application]');
         if (!button) return;
 
@@ -610,10 +637,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!currentUser || currentUser.role !== 'admin') return navigate('dashboard');
         $('#adminStats').innerHTML = '<p class="loading-message">Loading platform statistics...</p>';
         try {
-            const [overview, users, opportunities] = await Promise.all([
-                api('/api/admin/overview'),
-                api('/api/admin/users'),
-                api('/api/admin/opportunities')
+            const [overview, users, opportunities, applications] = await Promise.all([
+                api('/api/admin/overview'), api('/api/admin/users'),
+                api('/api/admin/opportunities'), api('/api/admin/applications')
             ]);
             $('#adminStats').innerHTML = [
                 ['Registered users', overview.users.total],
@@ -623,17 +649,24 @@ document.addEventListener('DOMContentLoaded', () => {
             ].map(([label, value]) => `<article class="stat-card"><span>${label}</span><strong>${Number(value)}</strong></article>`).join('');
             renderAdminUsers(users.users || []);
             renderAdminOpportunities(opportunities.opportunities || []);
+            renderAdminApplications(applications.applications || []);
         } catch (error) { showToast(error.message, 'error'); }
     }
     function renderAdminUsers(users) {
         const box = $('#adminUsers');
         if (!users.length) { box.innerHTML = '<p class="empty-state">No accounts found.</p>'; return; }
-        box.innerHTML = `<table class="admin-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Action</th></tr></thead><tbody>${users.map(u => `<tr><td>${escapeHTML(u.full_name)}</td><td>${escapeHTML(u.email)}</td><td>${escapeHTML(u.role)}</td><td><span class="status-pill ${u.is_active ? 'active' : 'inactive'}">${u.is_active ? 'Active' : 'Inactive'}</span></td><td>${Number(u.id) === Number(currentUser.id) ? 'You' : `<button class="button ${u.is_active ? 'button-outline' : 'button-primary'} button-small" data-admin-user="${Number(u.id)}" data-active="${u.is_active ? 'false' : 'true'}">${u.is_active ? 'Deactivate' : 'Activate'}</button>`}</td></tr>`).join('')}</tbody></table>`;
+        box.innerHTML = `<table class="admin-table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>${users.map(u => `<tr><td>${escapeHTML(u.full_name)}</td><td>${escapeHTML(u.email)}</td><td>${escapeHTML(u.role)}</td><td><span class="status-pill ${u.is_active ? 'active' : 'inactive'}">${u.is_active ? 'Active' : 'Inactive'}</span></td><td><button class="button button-outline button-small" data-edit-user="${Number(u.id)}" data-name="${escapeHTML(u.full_name)}" data-email="${escapeHTML(u.email)}" data-role="${escapeHTML(u.role)}">Edit</button>
+                    ${Number(u.id) === Number(currentUser.id) ? '<small>You</small>' : `<button class="button ${u.is_active ? 'button-outline' : 'button-primary'} button-small" data-admin-user="${Number(u.id)}" data-active="${u.is_active ? 'false' : 'true'}">${u.is_active ? 'Deactivate' : 'Activate'}</button><button class="button button-outline button-small danger-button" data-delete-user="${Number(u.id)}">Delete</button>`}</td></tr>`).join('')}</tbody></table>`;
     }
     function renderAdminOpportunities(items) {
         const box = $('#adminOpportunities');
         if (!items.length) { box.innerHTML = '<p class="empty-state">No opportunities have been published.</p>'; return; }
-        box.innerHTML = `<table class="admin-table"><thead><tr><th>Opportunity</th><th>Organization</th><th>Applications</th><th>Action</th></tr></thead><tbody>${items.map(o => `<tr><td><strong>${escapeHTML(o.title)}</strong><small>${escapeHTML(o.location)} · ${escapeHTML(o.category)}</small></td><td>${escapeHTML(o.organization_name)}<small>${escapeHTML(o.organization_email)}</small></td><td>${Number(o.application_count)}</td><td><button class="button button-outline button-small danger-button" data-admin-opportunity="${Number(o.id)}">Remove</button></td></tr>`).join('')}</tbody></table>`;
+        box.innerHTML = `<table class="admin-table"><thead><tr><th>Opportunity</th><th>Organization</th><th>Applications</th><th>Action</th></tr></thead><tbody>${items.map(o => `<tr><td><strong>${escapeHTML(o.title)}</strong><small>${escapeHTML(o.location)} · ${escapeHTML(o.category)}</small></td><td>${escapeHTML(o.organization_name)}<small>${escapeHTML(o.organization_email)}</small></td><td>${Number(o.application_count)}</td><td><button class="button button-outline button-small" data-edit-admin-opportunity="${Number(o.id)}">Edit</button> <button class="button button-outline button-small danger-button" data-admin-opportunity="${Number(o.id)}">Delete</button></td></tr>`).join('')}</tbody></table>`;
+    }
+    function renderAdminApplications(items) {
+        const box = $('#adminApplications');
+        if (!items.length) { box.innerHTML = '<p class="empty-state">No applications found.</p>'; return; }
+        box.innerHTML = `<table class="admin-table"><thead><tr><th>Opportunity</th><th>Volunteer</th><th>Organization</th><th>Status</th><th>Actions</th></tr></thead><tbody>${items.map(a => `<tr><td>${escapeHTML(a.opportunity_title)}</td><td>${escapeHTML(a.volunteer_name)}<small>${escapeHTML(a.volunteer_email)}</small></td><td>${escapeHTML(a.organization_name)}</td><td><select data-admin-app-status="${Number(a.id)}"><option value="pending" ${a.status==='pending'?'selected':''}>Pending</option><option value="accepted" ${a.status==='accepted'?'selected':''}>Accepted</option><option value="rejected" ${a.status==='rejected'?'selected':''}>Rejected</option></select></td><td><button class="button button-outline button-small danger-button" data-delete-admin-application="${Number(a.id)}">Delete</button></td></tr>`).join('')}</tbody></table>`;
     }
     async function searchAdminUsers() {
         try {
@@ -665,6 +698,62 @@ document.addEventListener('DOMContentLoaded', () => {
             const result = await api('/api/admin/opportunities/' + button.dataset.adminOpportunity, { method: 'DELETE' });
             showToast(result.message); await loadAdminWorkspace();
         } catch (error) { showToast(error.message, 'error'); button.disabled = false; }
+    });
+    $('#profileForm').addEventListener('submit', async event => {
+        event.preventDefault();
+        const data = Object.fromEntries(new FormData(event.currentTarget));
+        try { const result = await api('/api/profile',{method:'PUT',body:JSON.stringify(data)}); currentUser=result.user; updateNavigation(); $('#profilePassword').value=''; showMessage('#profileMessage',result.message,'success'); showToast(result.message); }
+        catch(error){ showMessage('#profileMessage',error.message); }
+    });
+    $('#myApplications').addEventListener('click', async event => {
+        const button=event.target.closest('[data-withdraw-application]'); if(!button) return;
+        if(!confirm('Withdraw this pending application?')) return;
+        try { const result=await api('/api/my-applications/'+button.dataset.withdrawApplication,{method:'DELETE'}); showToast(result.message); await loadDashboard(); }
+        catch(error){ showToast(error.message,'error'); }
+    });
+    $('#adminUsers').addEventListener('click', async e => {
+        const edit=e.target.closest('[data-edit-user]');
+        if(edit) {
+            const full_name=prompt('Full name:',edit.dataset.name); if(full_name===null)return;
+            const email=prompt('Email address:',edit.dataset.email); if(email===null)return;
+            const role=prompt('Role (volunteer, organization, admin):',edit.dataset.role); if(role===null)return;
+            try { const out=await api('/api/admin/users/'+edit.dataset.editUser,{method:'PUT',body:JSON.stringify({full_name,email,role})}); showToast(out.message); await loadAdminWorkspace(); }
+            catch(error){showToast(error.message,'error');} return;
+        }
+        const del=e.target.closest('[data-delete-user]');
+        if(del) { if(!confirm('Permanently delete this user and all associated opportunities and applications?'))return;
+            try{const out=await api('/api/admin/users/'+del.dataset.deleteUser,{method:'DELETE'});showToast(out.message);await loadAdminWorkspace();}
+            catch(error){showToast(error.message,'error');} }
+    });
+    $('#adminOpportunities').addEventListener('click', async e => {
+        const edit=e.target.closest('[data-edit-admin-opportunity]');
+        if(edit) {
+            try {
+                const all=await api('/api/admin/opportunities');
+                const o=all.opportunities.find(x=>Number(x.id)===Number(edit.dataset.editAdminOpportunity)); if(!o)return;
+                const title=prompt('Title:',o.title);if(title===null)return;
+                const description=prompt('Description:',o.description||'');if(description===null)return;
+                const location=prompt('Location:',o.location);if(location===null)return;
+                const category=prompt('Category:',o.category);if(category===null)return;
+                const event_date=prompt('Event date (YYYY-MM-DD):',String(o.event_date).slice(0,10));if(event_date===null)return;
+                const slots=prompt('Volunteer places:',o.slots||1);if(slots===null)return;
+                const out=await api('/api/admin/opportunities/'+o.id,{method:'PUT',body:JSON.stringify({title,description,location,category,event_date,slots})});showToast(out.message);await loadAdminWorkspace();
+            } catch(error){showToast(error.message,'error');} return;
+        }
+        const del=e.target.closest('[data-admin-opportunity]');
+        if(!del||!confirm('Delete this opportunity and all applications?'))return;
+        try{const out=await api('/api/admin/opportunities/'+del.dataset.adminOpportunity,{method:'DELETE'});showToast(out.message);await loadAdminWorkspace();}
+        catch(error){showToast(error.message,'error');}
+    });
+    $('#adminApplications').addEventListener('change', async e => {
+        const select=e.target.closest('[data-admin-app-status]');if(!select)return;
+        try{const out=await api('/api/admin/applications/'+select.dataset.adminAppStatus+'/status',{method:'PATCH',body:JSON.stringify({status:select.value})});showToast(out.message);}
+        catch(error){showToast(error.message,'error');}
+    });
+    $('#adminApplications').addEventListener('click', async e => {
+        const del=e.target.closest('[data-delete-admin-application]');if(!del||!confirm('Delete this application?'))return;
+        try{const out=await api('/api/admin/applications/'+del.dataset.deleteAdminApplication,{method:'DELETE'});showToast(out.message);await loadAdminWorkspace();}
+        catch(error){showToast(error.message,'error');}
     });
     window.addEventListener('popstate', () => {
         const page = location.hash.slice(1) || 'home';
