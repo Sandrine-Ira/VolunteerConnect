@@ -328,7 +328,11 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        $('#profileName').value = currentUser.full_name || '';\n        $('#profileEmail').value = currentUser.email || '';\n        $('#profilePassword').value = '';\n\n        $('#dashboardTitle').textContent =
+        $('#profileName').value = currentUser.full_name || '';
+        $('#profileEmail').value = currentUser.email || '';
+        $('#profilePassword').value = '';
+
+        $('#dashboardTitle').textContent =
             `Welcome, ${currentUser.full_name}`;
 
         $('#dashboardSubtitle').textContent =
