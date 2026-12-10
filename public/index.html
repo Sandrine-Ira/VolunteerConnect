@@ -23,10 +23,10 @@
         </button>
 
         <nav id="mainNav">
-            <a href="#home" data-page="home">Home</a>
-            <a href="#opportunities" data-page="opportunities">Opportunities</a>
-            <a href="#about" data-page="about">About</a>
-            <a href="#dashboard" data-page="dashboard" id="dashboardNav" class="hidden">Dashboard</a>
+            <a href="#opportunities" data-page="opportunities">Find Volunteering</a>
+            <a href="#about" data-page="about">How It Works</a>
+            <a href="#dashboard" data-page="dashboard" id="dashboardNav" class="hidden">My Workspace</a>
+            <a href="#admin" data-page="admin" id="adminNav" class="hidden">Admin Workspace</a>
         </nav>
 
         <div class="header-actions" id="guestActions">
@@ -329,6 +329,26 @@
                             <div id="organizationOpportunities" class="application-list"></div>
                         </div>
                     </div>
+                </div>
+            </section>
+        </section>
+
+        <!-- ADMINISTRATOR WORKSPACE -->
+        <section id="adminPage" class="page hidden">
+            <div class="dashboard-header admin-header">
+                <div><span class="eyebrow">PLATFORM CONTROL</span><h1>Administrator workspace</h1><p>Monitor VolunteerConnect and manage its community.</p></div>
+                <button class="button button-outline" id="refreshAdmin">Refresh data</button>
+            </div>
+            <section class="content-section dashboard-content">
+                <div id="adminStats" class="dashboard-stats"></div>
+                <div class="admin-panel">
+                    <div class="section-heading compact-heading"><div><h2>Account management</h2><p>Search accounts and activate or deactivate access.</p></div></div>
+                    <div class="search-bar"><input id="adminUserSearch" type="search" placeholder="Search name or email"><select id="adminRoleFilter"><option value="">All account types</option><option value="volunteer">Volunteers</option><option value="organization">Organizations</option><option value="admin">Administrators</option></select><button class="button button-primary" id="adminUserSearchButton">Search</button></div>
+                    <div id="adminUsers" class="admin-table-wrap">Loading accounts...</div>
+                </div>
+                <div class="admin-panel">
+                    <div class="section-heading compact-heading"><div><h2>Opportunity moderation</h2><p>Review published opportunities and remove inappropriate listings.</p></div></div>
+                    <div id="adminOpportunities" class="admin-table-wrap">Loading opportunities...</div>
                 </div>
             </section>
         </section>
