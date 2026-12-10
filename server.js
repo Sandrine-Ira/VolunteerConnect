@@ -3,49 +3,150 @@ require('dotenv').config();
 
 const express = require('express');
 const path = require('path');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const pool = require('./db');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const SESSION_SECRET =
+    process.env.SESSION_SECRET || 'development-only-change-this-secret';
 
-// Middleware
+const COOKIE_NAME = 'volunteerconnect_session';
+const SESSION_DURATION = 7 * 24 * 60 * 60 * 1000;
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-
-// Serve frontend files
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Application health check
-app.get('/health', (req, res) => {
-    res.json({
-        status: 'VolunteerConnect is running'
+// ---------- SESSION HELPERS ----------
+
+function sign(value) {
+    return crypto
+        .createHmac('sha256', SESSION_SECRET)
+        .update(value)
+        .digest('base64url');
+}
+
+function createSession(user) {
+    const payload = Buffer.from(JSON.stringify({
+        id: user.id,
+        full_name: user.full_name,
+        email: user.email,
+        role: user.role,
+        expires: Date.now() + SESSION_DURATION
+    })).toString('base64url');
+
+    return `${payload}.${sign(payload)}`;
+}
+
+function readSession(req) {
+    const cookies = (req.headers.cookie || '').split(';');
+
+    const sessionCookie = cookies.find(cookie =>
+        cookie.trim().startsWith(`${COOKIE_NAME}=`)
+    );
+
+    if (!sessionCookie) return null;
+
+    try {
+        const token = sessionCookie.trim().slice(COOKIE_NAME.length + 1);
+        const [payload, signature] = token.split('.');
+
+        if (!payload || !signature) return null;
+
+        const expected = sign(payload);
+
+        const actualBuffer = Buffer.from(signature);
+        const expectedBuffer = Buffer.from(expected);
+
+        if (
+            actualBuffer.length !== expectedBuffer.length ||
+            !crypto.timingSafeEqual(actualBuffer, expectedBuffer)
+        ) {
+            return null;
+        }
+
+        const session = JSON.parse(
+            Buffer.from(payload, 'base64url').toString()
+        );
+
+        if (!session.id || session.expires < Date.now()) return null;
+
+        return session;
+    } catch {
+        return null;
+    }
+}
+
+function setSessionCookie(res, user) {
+    const token = createSession(user);
+
+    res.cookie(COOKIE_NAME, token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: SESSION_DURATION,
+        path: '/'
     });
+}
+
+function clearSessionCookie(res) {
+    res.clearCookie(COOKIE_NAME, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        path: '/'
+    });
+}
+
+function requireAuth(req, res, next) {
+    const session = readSession(req);
+
+    if (!session) {
+        return res.status(401).json({
+            message: 'Please log in to continue.'
+        });
+    }
+
+    req.user = session;
+    next();
+}
+
+function requireRole(role) {
+    return (req, res, next) => {
+        if (!req.user || req.user.role !== role) {
+            return res.status(403).json({
+                message: 'You are not allowed to perform this action.'
+            });
+        }
+
+        next();
+    };
+}
+
+// ---------- HEALTH CHECKS ----------
+
+app.get('/health', (req, res) => {
+    res.json({ status: 'VolunteerConnect is running' });
 });
 
-// PostgreSQL database health check
 app.get('/db-health', async (req, res) => {
     try {
         await pool.query('SELECT NOW()');
-
-        res.json({
-            status: 'Database connected successfully'
-        });
+        res.json({ status: 'Database connected successfully' });
     } catch (error) {
-        console.error('Database connection failed:', error);
-
-        res.status(500).json({
-            status: 'Database connection failed'
-        });
+        console.error('Database connection failed:', error.message);
+        res.status(500).json({ status: 'Database connection failed' });
     }
 });
 
-// Volunteer and organization registration
+// ---------- REGISTRATION ----------
+
 app.post('/register', async (req, res) => {
     try {
         const { full_name, email, password, role } = req.body;
 
-        // Validate required fields
         if (!full_name || !email || !password || !role) {
             return res.status(400).json({
                 message: 'All fields are required.'
@@ -55,7 +156,11 @@ app.post('/register', async (req, res) => {
         const name = full_name.trim();
         const normalizedEmail = email.trim().toLowerCase();
 
-        if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+        if (
+            !name ||
+            name.length > 150 ||
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)
+        ) {
             return res.status(400).json({
                 message: 'Please provide a valid name and email.'
             });
@@ -69,12 +174,11 @@ app.post('/register', async (req, res) => {
 
         if (!['volunteer', 'organization'].includes(role)) {
             return res.status(400).json({
-                message: 'Role must be volunteer or organization.'
+                message: 'Choose volunteer or organization.'
             });
         }
 
-        // Hash password before saving
-        const hashedPassword = await bcrypt.hash(password, 10);
+        const hashedPassword = await bcrypt.hash(password, 12);
 
         const result = await pool.query(
             `INSERT INTO users (full_name, email, password, role)
@@ -83,11 +187,13 @@ app.post('/register', async (req, res) => {
             [name, normalizedEmail, hashedPassword, role]
         );
 
-        return res.status(201).json({
-            message: 'Registration successful!',
-            user: result.rows[0]
-        });
+        const user = result.rows[0];
+        setSessionCookie(res, user);
 
+        res.status(201).json({
+            message: 'Your account has been created successfully.',
+            user
+        });
     } catch (error) {
         if (error.code === '23505') {
             return res.status(409).json({
@@ -95,20 +201,520 @@ app.post('/register', async (req, res) => {
             });
         }
 
-        console.error('Registration error:', error);
-
-        return res.status(500).json({
+        console.error('Registration error:', error.message);
+        res.status(500).json({
             message: 'Registration failed. Please try again.'
         });
     }
 });
 
-// Start server
+// ---------- LOGIN AND LOGOUT ----------
+
+app.post('/login', async (req, res) => {
+    try {
+        const { email, password } = req.body;
+
+        if (!email || !password) {
+            return res.status(400).json({
+                message: 'Email and password are required.'
+            });
+        }
+
+        const result = await pool.query(
+            `SELECT id, full_name, email, password, role
+             FROM users
+             WHERE email = $1`,
+            [email.trim().toLowerCase()]
+        );
+
+        if (!result.rows.length) {
+            return res.status(401).json({
+                message: 'Incorrect email or password.'
+            });
+        }
+
+        const account = result.rows[0];
+        const passwordMatches = await bcrypt.compare(
+            password,
+            account.password
+        );
+
+        if (!passwordMatches) {
+            return res.status(401).json({
+                message: 'Incorrect email or password.'
+            });
+        }
+
+        const user = {
+            id: account.id,
+            full_name: account.full_name,
+            email: account.email,
+            role: account.role
+        };
+
+        setSessionCookie(res, user);
+
+        res.json({
+            message: 'Login successful.',
+            user
+        });
+    } catch (error) {
+        console.error('Login error:', error.message);
+        res.status(500).json({
+            message: 'Unable to log in. Please try again.'
+        });
+    }
+});
+
+app.post('/logout', (req, res) => {
+    clearSessionCookie(res);
+    res.json({ message: 'You have logged out.' });
+});
+
+app.get('/api/me', (req, res) => {
+    const user = readSession(req);
+
+    if (!user) {
+        return res.status(401).json({
+            message: 'You are not logged in.'
+        });
+    }
+
+    const { id, full_name, email, role } = user;
+    res.json({ user: { id, full_name, email, role } });
+});
+
+// ---------- OPPORTUNITIES ----------
+
+// Anyone can browse opportunities.
+app.get('/api/opportunities', async (req, res) => {
+    try {
+        const search = `%${(req.query.search || '').trim()}%`;
+        const category = (req.query.category || '').trim();
+
+        const result = await pool.query(
+            `SELECT o.id, o.title, o.description, o.location,
+                    o.category, o.event_date, o.slots, o.created_at,
+                    u.full_name AS organization_name,
+                    COUNT(a.id)::int AS application_count
+             FROM opportunities o
+             JOIN users u ON u.id = o.organization_id
+             LEFT JOIN applications a ON a.opportunity_id = o.id
+             WHERE (o.title ILIKE $1 OR o.description ILIKE $1
+                    OR o.location ILIKE $1)
+               AND ($2 = '' OR o.category = $2)
+             GROUP BY o.id, u.full_name
+             ORDER BY o.created_at DESC`,
+            [search, category]
+        );
+
+        res.json({ opportunities: result.rows });
+    } catch (error) {
+        console.error('Opportunity listing error:', error.message);
+        res.status(500).json({
+            message: 'Could not load opportunities.'
+        });
+    }
+});
+
+// Organizations create opportunities.
+app.post(
+    '/api/opportunities',
+    requireAuth,
+    requireRole('organization'),
+    async (req, res) => {
+        try {
+            const {
+                title, description, location,
+                category, event_date, slots
+            } = req.body;
+
+            if (
+                !title || !description || !location ||
+                !category || !event_date
+            ) {
+                return res.status(400).json({
+                    message: 'Please complete all opportunity fields.'
+                });
+            }
+
+            const numberOfSlots = Number(slots || 1);
+
+            if (
+                !Number.isInteger(numberOfSlots) ||
+                numberOfSlots < 1 ||
+                numberOfSlots > 10000
+            ) {
+                return res.status(400).json({
+                    message: 'Enter a valid number of volunteer places.'
+                });
+            }
+
+            const result = await pool.query(
+                `INSERT INTO opportunities
+                 (organization_id, title, description, location,
+                  category, event_date, slots)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)
+                 RETURNING *`,
+                [
+                    req.user.id,
+                    title.trim(),
+                    description.trim(),
+                    location.trim(),
+                    category.trim(),
+                    event_date,
+                    numberOfSlots
+                ]
+            );
+
+            res.status(201).json({
+                message: 'Opportunity published successfully.',
+                opportunity: result.rows[0]
+            });
+        } catch (error) {
+            console.error('Opportunity creation error:', error.message);
+            res.status(500).json({
+                message: 'Could not publish the opportunity.'
+            });
+        }
+    }
+);
+
+// Organization sees its own opportunities.
+app.get(
+    '/api/my-opportunities',
+    requireAuth,
+    requireRole('organization'),
+    async (req, res) => {
+        try {
+            const result = await pool.query(
+                `SELECT o.*,
+                        COUNT(a.id)::int AS application_count
+                 FROM opportunities o
+                 LEFT JOIN applications a ON a.opportunity_id = o.id
+                 WHERE o.organization_id = $1
+                 GROUP BY o.id
+                 ORDER BY o.created_at DESC`,
+                [req.user.id]
+            );
+
+            res.json({ opportunities: result.rows });
+        } catch (error) {
+            console.error(error.message);
+            res.status(500).json({
+                message: 'Could not load your opportunities.'
+            });
+        }
+    }
+);
+
+// Organization edits its own opportunity.
+app.put(
+    '/api/opportunities/:id',
+    requireAuth,
+    requireRole('organization'),
+    async (req, res) => {
+        try {
+            const {
+                title, description, location,
+                category, event_date, slots
+            } = req.body;
+
+            const result = await pool.query(
+                `UPDATE opportunities
+                 SET title = $1, description = $2, location = $3,
+                     category = $4, event_date = $5, slots = $6
+                 WHERE id = $7 AND organization_id = $8
+                 RETURNING *`,
+                [
+                    title, description, location, category,
+                    event_date, Number(slots), req.params.id, req.user.id
+                ]
+            );
+
+            if (!result.rows.length) {
+                return res.status(404).json({
+                    message: 'Opportunity not found.'
+                });
+            }
+
+            res.json({
+                message: 'Opportunity updated.',
+                opportunity: result.rows[0]
+            });
+        } catch (error) {
+            console.error(error.message);
+            res.status(500).json({
+                message: 'Could not update opportunity.'
+            });
+        }
+    }
+);
+
+// Organization deletes its own opportunity.
+app.delete(
+    '/api/opportunities/:id',
+    requireAuth,
+    requireRole('organization'),
+    async (req, res) => {
+        try {
+            const result = await pool.query(
+                `DELETE FROM opportunities
+                 WHERE id = $1 AND organization_id = $2
+                 RETURNING id`,
+                [req.params.id, req.user.id]
+            );
+
+            if (!result.rows.length) {
+                return res.status(404).json({
+                    message: 'Opportunity not found.'
+                });
+            }
+
+            res.json({ message: 'Opportunity deleted.' });
+        } catch (error) {
+            console.error(error.message);
+            res.status(500).json({
+                message: 'Could not delete opportunity.'
+            });
+        }
+    }
+);
+
+// ---------- VOLUNTEER APPLICATIONS ----------
+
+app.post(
+    '/api/opportunities/:id/apply',
+    requireAuth,
+    requireRole('volunteer'),
+    async (req, res) => {
+        try {
+            const opportunity = await pool.query(
+                `SELECT id, slots FROM opportunities WHERE id = $1`,
+                [req.params.id]
+            );
+
+            if (!opportunity.rows.length) {
+                return res.status(404).json({
+                    message: 'Opportunity not found.'
+                });
+            }
+
+            const existing = await pool.query(
+                `SELECT id FROM applications
+                 WHERE opportunity_id = $1 AND volunteer_id = $2`,
+                [req.params.id, req.user.id]
+            );
+
+            if (existing.rows.length) {
+                return res.status(409).json({
+                    message: 'You have already applied for this opportunity.'
+                });
+            }
+
+            const count = await pool.query(
+                `SELECT COUNT(*)::int AS total
+                 FROM applications
+                 WHERE opportunity_id = $1
+                   AND status <> 'rejected'`,
+                [req.params.id]
+            );
+
+            if (count.rows[0].total >= opportunity.rows[0].slots) {
+                return res.status(409).json({
+                    message: 'This opportunity has no remaining places.'
+                });
+            }
+
+            const result = await pool.query(
+                `INSERT INTO applications (opportunity_id, volunteer_id)
+                 VALUES ($1, $2)
+                 RETURNING *`,
+                [req.params.id, req.user.id]
+            );
+
+            res.status(201).json({
+                message: 'Your application has been submitted.',
+                application: result.rows[0]
+            });
+        } catch (error) {
+            if (error.code === '23505') {
+                return res.status(409).json({
+                    message: 'You have already applied.'
+                });
+            }
+
+            console.error(error.message);
+            res.status(500).json({
+                message: 'Could not submit your application.'
+            });
+        }
+    }
+);
+
+// Volunteer sees their applications.
+app.get(
+    '/api/my-applications',
+    requireAuth,
+    requireRole('volunteer'),
+    async (req, res) => {
+        try {
+            const result = await pool.query(
+                `SELECT a.id, a.status, a.created_at,
+                        o.id AS opportunity_id, o.title,
+                        o.location, o.event_date, o.category,
+                        u.full_name AS organization_name
+                 FROM applications a
+                 JOIN opportunities o ON o.id = a.opportunity_id
+                 JOIN users u ON u.id = o.organization_id
+                 WHERE a.volunteer_id = $1
+                 ORDER BY a.created_at DESC`,
+                [req.user.id]
+            );
+
+            res.json({ applications: result.rows });
+        } catch (error) {
+            console.error(error.message);
+            res.status(500).json({
+                message: 'Could not load your applications.'
+            });
+        }
+    }
+);
+
+// Organization sees applications for its own opportunity.
+app.get(
+    '/api/opportunities/:id/applications',
+    requireAuth,
+    requireRole('organization'),
+    async (req, res) => {
+        try {
+            const result = await pool.query(
+                `SELECT a.id, a.status, a.created_at,
+                        u.full_name, u.email
+                 FROM applications a
+                 JOIN users u ON u.id = a.volunteer_id
+                 JOIN opportunities o ON o.id = a.opportunity_id
+                 WHERE a.opportunity_id = $1
+                   AND o.organization_id = $2
+                 ORDER BY a.created_at DESC`,
+                [req.params.id, req.user.id]
+            );
+
+            res.json({ applications: result.rows });
+        } catch (error) {
+            console.error(error.message);
+            res.status(500).json({
+                message: 'Could not load applications.'
+            });
+        }
+    }
+);
+
+// Organization accepts or rejects an application.
+app.patch(
+    '/api/applications/:id/status',
+    requireAuth,
+    requireRole('organization'),
+    async (req, res) => {
+        try {
+            const { status } = req.body;
+
+            if (!['accepted', 'rejected'].includes(status)) {
+                return res.status(400).json({
+                    message: 'Status must be accepted or rejected.'
+                });
+            }
+
+            const result = await pool.query(
+                `UPDATE applications a
+                 SET status = $1
+                 FROM opportunities o
+                 WHERE a.opportunity_id = o.id
+                   AND a.id = $2
+                   AND o.organization_id = $3
+                 RETURNING a.*`,
+                [status, req.params.id, req.user.id]
+            );
+
+            if (!result.rows.length) {
+                return res.status(404).json({
+                    message: 'Application not found.'
+                });
+            }
+
+            res.json({
+                message: `Application ${status}.`,
+                application: result.rows[0]
+            });
+        } catch (error) {
+            console.error(error.message);
+            res.status(500).json({
+                message: 'Could not update application.'
+            });
+        }
+    }
+);
+
+// ---------- DASHBOARD SUMMARY ----------
+
+app.get('/api/dashboard', requireAuth, async (req, res) => {
+    try {
+        if (req.user.role === 'volunteer') {
+            const result = await pool.query(
+                `SELECT
+                    COUNT(*)::int AS total_applications,
+                    COUNT(*) FILTER (WHERE status = 'accepted')::int
+                        AS accepted_applications,
+                    COUNT(*) FILTER (WHERE status = 'pending')::int
+                        AS pending_applications
+                 FROM applications
+                 WHERE volunteer_id = $1`,
+                [req.user.id]
+            );
+
+            return res.json({
+                role: 'volunteer',
+                stats: result.rows[0]
+            });
+        }
+
+        const result = await pool.query(
+            `SELECT
+                COUNT(DISTINCT o.id)::int AS total_opportunities,
+                COUNT(a.id)::int AS total_applications,
+                COUNT(a.id) FILTER (WHERE a.status = 'pending')::int
+                    AS pending_applications
+             FROM opportunities o
+             LEFT JOIN applications a ON a.opportunity_id = o.id
+             WHERE o.organization_id = $1`,
+            [req.user.id]
+        );
+
+        res.json({
+            role: 'organization',
+            stats: result.rows[0]
+        });
+    } catch (error) {
+        console.error(error.message);
+        res.status(500).json({
+            message: 'Could not load dashboard.'
+        });
+    }
+});
+
+// ---------- SERVER ----------
+
 if (require.main === module) {
+    if (process.env.NODE_ENV === 'production' &&
+        !process.env.SESSION_SECRET) {
+        console.error('SESSION_SECRET must be configured in production.');
+        process.exit(1);
+    }
+
     app.listen(PORT, () => {
         console.log(`VolunteerConnect running on port ${PORT}`);
     });
 }
 
-// Export app for Jest testing
 module.exports = app;

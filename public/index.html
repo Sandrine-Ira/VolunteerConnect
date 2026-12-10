@@ -4,119 +4,359 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VolunteerConnect</title>
+    <meta name="theme-color" content="#123c32">
+    <meta name="description" content="Find meaningful volunteering opportunities and connect with organizations making a difference.">
+    <title>VolunteerConnect | Make a Difference</title>
     <link rel="stylesheet" href="style.css">
+    <script src="script.js" defer></script>
 </head>
 <body>
 
-    <header>
-        <h1>VolunteerConnect</h1>
-        <p>Connecting People. Creating Positive Change.</p>
+    <header class="site-header">
+        <a class="brand" href="#" data-page="home">
+            <span class="brand-icon">V</span>
+            <span>Volunteer<span class="brand-highlight">Connect</span></span>
+        </a>
+
+        <button class="menu-toggle" id="menuToggle" aria-label="Open navigation" aria-expanded="false">
+            ☰
+        </button>
+
+        <nav id="mainNav">
+            <a href="#home" data-page="home">Home</a>
+            <a href="#opportunities" data-page="opportunities">Opportunities</a>
+            <a href="#about" data-page="about">About</a>
+            <a href="#dashboard" data-page="dashboard" id="dashboardNav" class="hidden">Dashboard</a>
+        </nav>
+
+        <div class="header-actions" id="guestActions">
+            <button class="button button-outline" data-page="login">Log in</button>
+            <button class="button button-primary" data-page="register">Join us</button>
+        </div>
+
+        <div class="header-actions hidden" id="userActions">
+            <span id="welcomeUser" class="welcome-user"></span>
+            <button class="button button-outline" id="logoutButton">Log out</button>
+        </div>
     </header>
 
     <main>
-        <h2>Welcome to VolunteerConnect</h2>
-        <p>Discover volunteering opportunities and make a difference in your community.</p>
+        <!-- HOME PAGE -->
+        <section id="homePage" class="page">
+            <section class="hero">
+                <div class="hero-content">
+                    <span class="eyebrow">TOGETHER, WE CAN DO MORE</span>
+                    <h1>Small acts.<br><span>Big impact.</span></h1>
+                    <p>
+                        Connect with meaningful volunteering opportunities,
+                        support your community, and become part of something
+                        bigger.
+                    </p>
+                    <div class="hero-actions">
+                        <button class="button button-primary button-large" data-page="opportunities">
+                            Explore opportunities
+                        </button>
+                        <button class="button button-light button-large" data-page="register">
+                            Become a volunteer
+                        </button>
+                    </div>
+                    <div class="hero-note">
+                        <span class="note-dot"></span>
+                        Every contribution makes a difference.
+                    </div>
+                </div>
 
-        <h2>Available Opportunities</h2>
+                <div class="hero-art" aria-label="Community volunteering illustration">
+                    <div class="art-circle">
+                        <div class="art-emoji">🤝</div>
+                        <div class="floating-card card-top">
+                            <span>🌱</span>
+                            <div><strong>Grow together</strong><small>Build a better future</small></div>
+                        </div>
+                        <div class="floating-card card-bottom">
+                            <span>❤️</span>
+                            <div><strong>Make an impact</strong><small>One action at a time</small></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
 
-        <div class="opportunity">
-            <h3>Community Clean-up</h3>
-            <p>Help keep our community clean and beautiful.</p>
-        </div>
+            <section class="stats-section">
+                <div class="stat-item">
+                    <strong>One community</strong>
+                    <span>Working toward positive change</span>
+                </div>
+                <div class="stat-item">
+                    <strong>Many possibilities</strong>
+                    <span>Different ways to contribute</span>
+                </div>
+                <div class="stat-item">
+                    <strong>Real impact</strong>
+                    <span>Helping communities thrive</span>
+                </div>
+            </section>
 
-        <div class="opportunity">
-            <h3>Education Support</h3>
-            <p>Support children through learning activities.</p>
-        </div>
+            <section class="content-section">
+                <div class="section-heading">
+                    <div>
+                        <span class="eyebrow">GET INVOLVED</span>
+                        <h2>Find your way to make a difference</h2>
+                        <p>Whether you want to volunteer or organize a project, there's a place for you.</p>
+                    </div>
+                </div>
 
-        <h2>Create an Account</h2>
+                <div class="feature-grid">
+                    <article class="feature-card">
+                        <div class="feature-icon">🙋</div>
+                        <h3>For volunteers</h3>
+                        <p>Discover community projects, apply for opportunities, and follow your applications.</p>
+                        <button class="text-button" data-page="register">Join as a volunteer →</button>
+                    </article>
 
-        <form id="registrationForm">
-            <label for="full_name">Full Name</label>
-            <input
-                type="text"
-                id="full_name"
-                name="full_name"
-                placeholder="Enter your full name"
-                required
-            >
+                    <article class="feature-card">
+                        <div class="feature-icon">🏢</div>
+                        <h3>For organizations</h3>
+                        <p>Publish volunteering opportunities and connect with people who care about your mission.</p>
+                        <button class="text-button" data-page="register">Register your organization →</button>
+                    </article>
 
-            <label for="email">Email Address</label>
-            <input
-                type="email"
-                id="email"
-                name="email"
-                placeholder="Enter your email"
-                required
-            >
+                    <article class="feature-card">
+                        <div class="feature-icon">🌍</div>
+                        <h3>For communities</h3>
+                        <p>Bring people together around education, environment, health, and social support.</p>
+                        <button class="text-button" data-page="opportunities">Explore projects →</button>
+                    </article>
+                </div>
+            </section>
 
-            <label for="password">Password</label>
-            <input
-                type="password"
-                id="password"
-                name="password"
-                placeholder="At least 8 characters"
-                minlength="8"
-                required
-            >
+            <section class="cta-section">
+                <div>
+                    <span class="eyebrow">YOUR COMMUNITY NEEDS YOU</span>
+                    <h2>Ready to make a difference?</h2>
+                    <p>Take the first step and find an opportunity that matters to you.</p>
+                </div>
+                <button class="button button-light button-large" data-page="register">Get started</button>
+            </section>
+        </section>
 
-            <label for="role">Account Type</label>
-            <select id="role" name="role" required>
-                <option value="">Select account type</option>
-                <option value="volunteer">Volunteer</option>
-                <option value="organization">Organization</option>
-            </select>
+        <!-- OPPORTUNITIES PAGE -->
+        <section id="opportunitiesPage" class="page hidden">
+            <div class="page-banner">
+                <span class="eyebrow">MAKE YOUR TIME COUNT</span>
+                <h1>Explore opportunities</h1>
+                <p>Find a project where your time, skills, and passion can make a difference.</p>
+            </div>
 
-            <button type="submit">Register</button>
-        </form>
+            <section class="content-section">
+                <div class="search-bar">
+                    <input id="opportunitySearch" type="search" placeholder="Search by title, location or description">
+                    <select id="categoryFilter" aria-label="Filter by category">
+                        <option value="">All categories</option>
+                        <option value="Education">Education</option>
+                        <option value="Environment">Environment</option>
+                        <option value="Health">Health</option>
+                        <option value="Community">Community</option>
+                        <option value="Other">Other</option>
+                    </select>
+                    <button class="button button-primary" id="searchButton">Search</button>
+                </div>
 
-        <p id="message" role="status" aria-live="polite"></p>
+                <div class="section-heading compact-heading">
+                    <div>
+                        <h2>Available opportunities</h2>
+                        <p id="opportunityCount">Loading opportunities...</p>
+                    </div>
+                </div>
+
+                <div id="opportunityList" class="opportunity-grid">
+                    <p class="loading-message">Loading opportunities...</p>
+                </div>
+            </section>
+        </section>
+
+        <!-- ABOUT PAGE -->
+        <section id="aboutPage" class="page hidden">
+            <div class="page-banner">
+                <span class="eyebrow">OUR PURPOSE</span>
+                <h1>About VolunteerConnect</h1>
+                <p>Connecting people and organizations to create stronger communities.</p>
+            </div>
+            <section class="content-section about-content">
+                <h2>Our mission</h2>
+                <p>
+                    VolunteerConnect is a platform that makes it easier for
+                    individuals to discover volunteering opportunities and
+                    for organizations to find people willing to support their
+                    community projects.
+                </p>
+                <h2>How it works</h2>
+                <div class="steps-grid">
+                    <article class="feature-card"><span class="step-number">01</span><h3>Create an account</h3><p>Join as a volunteer or an organization.</p></article>
+                    <article class="feature-card"><span class="step-number">02</span><h3>Connect</h3><p>Discover opportunities or publish a project.</p></article>
+                    <article class="feature-card"><span class="step-number">03</span><h3>Make an impact</h3><p>Work together to create positive change.</p></article>
+                </div>
+            </section>
+        </section>
+
+        <!-- REGISTER PAGE -->
+        <section id="registerPage" class="page hidden">
+            <div class="auth-layout">
+                <div class="auth-intro">
+                    <span class="eyebrow">BE PART OF THE CHANGE</span>
+                    <h1>Your next chapter starts with giving back.</h1>
+                    <p>Create your free account and connect with opportunities that matter.</p>
+                    <div class="auth-benefit">✓ Discover meaningful opportunities</div>
+                    <div class="auth-benefit">✓ Connect with community organizations</div>
+                    <div class="auth-benefit">✓ Track your volunteering journey</div>
+                </div>
+
+                <div class="auth-card">
+                    <h2>Create your account</h2>
+                    <p class="muted">Fill in your details to get started.</p>
+                    <form id="registrationForm">
+                        <label for="full_name">Full name</label>
+                        <input id="full_name" name="full_name" type="text" maxlength="150" placeholder="Your full name" autocomplete="name" required>
+
+                        <label for="registerEmail">Email address</label>
+                        <input id="registerEmail" name="email" type="email" placeholder="you@example.com" autocomplete="email" required>
+
+                        <label for="registerPassword">Password</label>
+                        <input id="registerPassword" name="password" type="password" minlength="8" placeholder="At least 8 characters" autocomplete="new-password" required>
+
+                        <label for="role">I want to join as</label>
+                        <select id="role" name="role" required>
+                            <option value="">Choose account type</option>
+                            <option value="volunteer">Volunteer</option>
+                            <option value="organization">Organization</option>
+                        </select>
+
+                        <button class="button button-primary button-full" type="submit">Create account</button>
+                        <p id="registerMessage" class="form-message" role="status" aria-live="polite"></p>
+                    </form>
+                    <p class="auth-switch">Already have an account? <button class="inline-button" data-page="login">Log in</button></p>
+                </div>
+            </div>
+        </section>
+
+        <!-- LOGIN PAGE -->
+        <section id="loginPage" class="page hidden">
+            <div class="auth-layout login-layout">
+                <div class="auth-intro">
+                    <span class="eyebrow">WELCOME BACK</span>
+                    <h1>Good things happen when we work together.</h1>
+                    <p>Log in to continue your volunteering journey.</p>
+                </div>
+
+                <div class="auth-card">
+                    <h2>Welcome back</h2>
+                    <p class="muted">Enter your account details.</p>
+                    <form id="loginForm">
+                        <label for="loginEmail">Email address</label>
+                        <input id="loginEmail" name="email" type="email" placeholder="you@example.com" autocomplete="email" required>
+
+                        <label for="loginPassword">Password</label>
+                        <input id="loginPassword" name="password" type="password" placeholder="Your password" autocomplete="current-password" required>
+
+                        <button class="button button-primary button-full" type="submit">Log in</button>
+                        <p id="loginMessage" class="form-message" role="status" aria-live="polite"></p>
+                    </form>
+                    <p class="auth-switch">New to VolunteerConnect? <button class="inline-button" data-page="register">Create an account</button></p>
+                </div>
+            </div>
+        </section>
+
+        <!-- DASHBOARD PAGE -->
+        <section id="dashboardPage" class="page hidden">
+            <div class="dashboard-header">
+                <div>
+                    <span class="eyebrow">YOUR VOLUNTEERCONNECT SPACE</span>
+                    <h1 id="dashboardTitle">Your dashboard</h1>
+                    <p id="dashboardSubtitle">Welcome back!</p>
+                </div>
+            </div>
+
+            <section class="content-section dashboard-content">
+                <div id="dashboardStats" class="dashboard-stats"></div>
+
+                <div id="volunteerDashboard" class="hidden">
+                    <div class="section-heading compact-heading">
+                        <div><h2>Your applications</h2><p>Follow the progress of your applications.</p></div>
+                    </div>
+                    <div id="myApplications" class="application-list"></div>
+                    <button class="button button-primary" data-page="opportunities">Find opportunities</button>
+                </div>
+
+                <div id="organizationDashboard" class="hidden">
+                    <div class="dashboard-columns">
+                        <div class="dashboard-panel">
+                            <h2>Publish an opportunity</h2>
+                            <p class="muted">Tell volunteers how they can help.</p>
+
+                            <form id="opportunityForm">
+                                <label for="opTitle">Opportunity title</label>
+                                <input id="opTitle" name="title" maxlength="200" placeholder="e.g. Community clean-up" required>
+
+                                <label for="opDescription">Description</label>
+                                <textarea id="opDescription" name="description" rows="4" placeholder="Describe the volunteering activity..." required></textarea>
+
+                                <label for="opLocation">Location</label>
+                                <input id="opLocation" name="location" placeholder="e.g. Kigali, Rwanda" required>
+
+                                <label for="opCategory">Category</label>
+                                <select id="opCategory" name="category" required>
+                                    <option value="">Select category</option>
+                                    <option>Education</option>
+                                    <option>Environment</option>
+                                    <option>Health</option>
+                                    <option>Community</option>
+                                    <option>Other</option>
+                                </select>
+
+                                <label for="opDate">Event date</label>
+                                <input id="opDate" name="event_date" type="date" required>
+
+                                <label for="opSlots">Volunteer places</label>
+                                <input id="opSlots" name="slots" type="number" min="1" max="10000" value="10" required>
+
+                                <button class="button button-primary button-full" type="submit">Publish opportunity</button>
+                                <p id="opportunityMessage" class="form-message" role="status" aria-live="polite"></p>
+                            </form>
+                        </div>
+
+                        <div class="dashboard-panel">
+                            <h2>Your opportunities</h2>
+                            <p class="muted">Manage your published projects and applications.</p>
+                            <div id="organizationOpportunities" class="application-list"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </section>
     </main>
 
-    <footer>
-        <p>&copy; 2026 VolunteerConnect</p>
+    <footer class="site-footer">
+        <div class="footer-main">
+            <a class="brand footer-brand" href="#" data-page="home">
+                <span class="brand-icon">V</span>
+                <span>Volunteer<span class="brand-highlight">Connect</span></span>
+            </a>
+            <p>Connecting people. Creating positive change.</p>
+        </div>
+        <div class="footer-bottom">
+            <span>© 2026 VolunteerConnect. All rights reserved.</span>
+            <span>Made for communities, with care.</span>
+        </div>
     </footer>
 
-    <script>
-        const registrationForm = document.getElementById('registrationForm');
-        const message = document.getElementById('message');
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-        registrationForm.addEventListener('submit', async (event) => {
-            event.preventDefault();
-
-            message.textContent = 'Registering...';
-
-            const formData = {
-                full_name: document.getElementById('full_name').value,
-                email: document.getElementById('email').value,
-                password: document.getElementById('password').value,
-                role: document.getElementById('role').value
-            };
-
-            try {
-                const response = await fetch('/register', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify(formData)
-                });
-
-                const result = await response.json();
-
-                if (!response.ok) {
-                    throw new Error(result.message || 'Registration failed.');
-                }
-
-                message.textContent = result.message;
-                registrationForm.reset();
-
-            } catch (error) {
-                message.textContent = error.message;
-            }
-        });
-    </script>
+    <dialog id="applicationsDialog" class="modal">
+        <div class="modal-header">
+            <h2>Volunteer applications</h2>
+            <button class="modal-close" id="closeApplications" aria-label="Close">×</button>
+        </div>
+        <div id="modalApplications" class="application-list"></div>
+    </dialog>
 
 </body>
 </html>
