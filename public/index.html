@@ -12,7 +12,6 @@
     <header>
         <h1>VolunteerConnect</h1>
         <p>Connecting People. Creating Positive Change.</p>
-        
     </header>
 
     <main>
@@ -31,18 +30,93 @@
             <p>Support children through learning activities.</p>
         </div>
 
-        <h2>Volunteer Registration</h2>
+        <h2>Create an Account</h2>
 
-        <form>
-            <input type="text" placeholder="Full Name" required>
-            <input type="email" placeholder="Email Address" required>
+        <form id="registrationForm">
+            <label for="full_name">Full Name</label>
+            <input
+                type="text"
+                id="full_name"
+                name="full_name"
+                placeholder="Enter your full name"
+                required
+            >
+
+            <label for="email">Email Address</label>
+            <input
+                type="email"
+                id="email"
+                name="email"
+                placeholder="Enter your email"
+                required
+            >
+
+            <label for="password">Password</label>
+            <input
+                type="password"
+                id="password"
+                name="password"
+                placeholder="At least 8 characters"
+                minlength="8"
+                required
+            >
+
+            <label for="role">Account Type</label>
+            <select id="role" name="role" required>
+                <option value="">Select account type</option>
+                <option value="volunteer">Volunteer</option>
+                <option value="organization">Organization</option>
+            </select>
+
             <button type="submit">Register</button>
         </form>
+
+        <p id="message" role="status" aria-live="polite"></p>
     </main>
 
     <footer>
         <p>&copy; 2026 VolunteerConnect</p>
     </footer>
+
+    <script>
+        const registrationForm = document.getElementById('registrationForm');
+        const message = document.getElementById('message');
+
+        registrationForm.addEventListener('submit', async (event) => {
+            event.preventDefault();
+
+            message.textContent = 'Registering...';
+
+            const formData = {
+                full_name: document.getElementById('full_name').value,
+                email: document.getElementById('email').value,
+                password: document.getElementById('password').value,
+                role: document.getElementById('role').value
+            };
+
+            try {
+                const response = await fetch('/register', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(formData)
+                });
+
+                const result = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(result.message || 'Registration failed.');
+                }
+
+                message.textContent = result.message;
+                registrationForm.reset();
+
+            } catch (error) {
+                message.textContent = error.message;
+            }
+        });
+    </script>
 
 </body>
 </html>
