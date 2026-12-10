@@ -836,7 +836,7 @@ adminRouter.put('/users/:id', async (req, res) => {
     const email = String(req.body.email || '').trim().toLowerCase();
     const role = String(req.body.role || '');
     if (!Number.isInteger(id) || id < 1 || !fullName || fullName.length > 150 ||
-        !/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email) ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
         !['volunteer', 'organization', 'admin'].includes(role)) {
         return res.status(400).json({ message: 'Provide a valid name, email, and account type.' });
     }
