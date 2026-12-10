@@ -715,7 +715,7 @@ app.put('/api/profile', requireAuth, async (req, res) => {
         const fullName = String(req.body.full_name || '').trim();
         const email = String(req.body.email || '').trim().toLowerCase();
         const password = String(req.body.password || '');
-        if (!fullName || fullName.length > 150 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+        if (!fullName || fullName.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
             return res.status(400).json({ message: 'Enter a valid name and email address.' });
         }
         let result;
@@ -839,7 +839,7 @@ adminRouter.put('/users/:id', async (req, res) => {
     const fullName = String(req.body.full_name || '').trim();
     const email = String(req.body.email || '').trim().toLowerCase();
     const role = String(req.body.role || '');
-    if (!Number.isInteger(id) || id < 1 || !fullName || fullName.length > 150 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !['volunteer','organization','admin'].includes(role)) {
+    if (!Number.isInteger(id) || id < 1 || !fullName || fullName.length > 150 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !['volunteer','organization','admin'].includes(role)) {
         return res.status(400).json({ message: 'Provide a valid name, email, and account type.' });
     }
     try {
@@ -915,7 +915,7 @@ adminRouter.delete('/applications/:id', async (req, res) => {
 adminRouter.get('/opportunities', async (req, res) => {
     try {
         const result = await pool.query(
-            `SELECT o.id, o.title, o.location, o.category, o.event_date, o.created_at,
+            `SELECT o.id, o.title, o.description, o.location, o.category, o.event_date, o.slots, o.created_at,
                     u.full_name AS organization_name, u.email AS organization_email,
                     COUNT(a.id)::int AS application_count
              FROM opportunities o
