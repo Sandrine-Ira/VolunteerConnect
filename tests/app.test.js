@@ -28,6 +28,27 @@ describe('VolunteerConnect Application', () => {
         expect(result.rows[0].now).toBeDefined();
     }, 15000);
 
+
+    test('admin overview is protected when nobody is logged in', async () => {
+        const response = await request(app).get('/api/admin/overview');
+        expect(response.statusCode).toBe(401);
+    });
+
+    test('admin user management is protected when nobody is logged in', async () => {
+        const response = await request(app).get('/api/admin/users');
+        expect(response.statusCode).toBe(401);
+    });
+
+    test('public registration cannot create an administrator', async () => {
+        const response = await request(app).post('/register').send({
+            full_name: 'Test Admin',
+            email: 'fake-admin@example.com',
+            password: 'Password123!',
+            role: 'admin'
+        });
+        expect(response.statusCode).toBe(400);
+    });
+
     // Close the database connection after all tests.
     afterAll(async () => {
         await pool.end();
