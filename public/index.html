@@ -277,6 +277,15 @@
 
             <section class="content-section dashboard-content">
                 <div id="dashboardStats" class="dashboard-stats"></div>
+                <div class="dashboard-panel profile-panel">
+                    <h2>Edit your profile</h2><p class="muted">Update your name, email, or password.</p>
+                    <form id="profileForm" class="profile-form">
+                        <label for="profileName">Full name</label><input id="profileName" name="full_name" maxlength="150" required>
+                        <label for="profileEmail">Email address</label><input id="profileEmail" name="email" type="email" required>
+                        <label for="profilePassword">New password (leave blank to keep current)</label><input id="profilePassword" name="password" type="password" minlength="8" autocomplete="new-password">
+                        <button class="button button-primary" type="submit">Save profile</button><p id="profileMessage" class="form-message" role="status"></p>
+                    </form>
+                </div>
 
                 <div id="volunteerDashboard" class="hidden">
                     <div class="section-heading compact-heading">
@@ -347,8 +356,12 @@
                     <div id="adminUsers" class="admin-table-wrap">Loading accounts...</div>
                 </div>
                 <div class="admin-panel">
-                    <div class="section-heading compact-heading"><div><h2>Opportunity moderation</h2><p>Review published opportunities and remove inappropriate listings.</p></div></div>
+                    <div class="section-heading compact-heading"><div><h2>Opportunity moderation</h2><p>Edit or remove any published opportunity.</p></div></div>
                     <div id="adminOpportunities" class="admin-table-wrap">Loading opportunities...</div>
+                </div>
+                <div class="admin-panel">
+                    <div class="section-heading compact-heading"><div><h2>Application management</h2><p>Review, update, or delete applications across the platform.</p></div></div>
+                    <div id="adminApplications" class="admin-table-wrap">Loading applications...</div>
                 </div>
             </section>
         </section>
