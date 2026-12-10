@@ -708,6 +708,58 @@ app.get('/api/dashboard', requireAuth, async (req, res) => {
 });
 
 
+// ---------- PROFILE AND APPLICATION MANAGEMENT ----------
+
+app.put('/api/profile', requireAuth, async (req, res) => {
+    try {
+        const fullName = String(req.body.full_name || '').trim();
+        const email = String(req.body.email || '').trim().toLowerCase();
+        const password = String(req.body.password || '');
+        if (!fullName || fullName.length > 150 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+            return res.status(400).json({ message: 'Enter a valid name and email address.' });
+        }
+        let result;
+        if (password) {
+            if (password.length < 8) return res.status(400).json({ message: 'New password must contain at least 8 characters.' });
+            const hash = await bcrypt.hash(password, 12);
+            result = await pool.query('UPDATE users SET full_name=$1, email=$2, password=$3 WHERE id=$4 RETURNING id, full_name, email, role', [fullName, email, hash, req.user.id]);
+        } else {
+            result = await pool.query('UPDATE users SET full_name=$1, email=$2 WHERE id=$3 RETURNING id, full_name, email, role', [fullName, email, req.user.id]);
+        }
+        setSessionCookie(res, result.rows[0]);
+        res.json({ message: 'Your profile has been updated.', user: result.rows[0] });
+    } catch (error) {
+        if (error.code === '23505') return res.status(409).json({ message: 'That email address is already in use.' });
+        console.error(error.message);
+        res.status(500).json({ message: 'Could not update your profile.' });
+    }
+});
+
+app.delete('/api/my-applications/:id', requireAuth, requireRole('volunteer'), async (req, res) => {
+    try {
+        const result = await pool.query("DELETE FROM applications WHERE id=$1 AND volunteer_id=$2 AND status='pending' RETURNING id", [req.params.id, req.user.id]);
+        if (!result.rowCount) return res.status(404).json({ message: 'Pending application not found. Accepted or rejected applications cannot be withdrawn here.' });
+        res.json({ message: 'Application withdrawn.' });
+    } catch (error) {
+        console.error(error.message);
+        res.status(500).json({ message: 'Could not withdraw application.' });
+    }
+});
+
+app.delete('/api/applications/:id', requireAuth, requireRole('organization'), async (req, res) => {
+    try {
+        const result = await pool.query(
+            'DELETE FROM applications a USING opportunities o WHERE a.opportunity_id=o.id AND a.id=$1 AND o.organization_id=$2 RETURNING a.id',
+            [req.params.id, req.user.id]
+        );
+        if (!result.rowCount) return res.status(404).json({ message: 'Application not found.' });
+        res.json({ message: 'Application removed.' });
+    } catch (error) {
+        console.error(error.message);
+        res.status(500).json({ message: 'Could not remove application.' });
+    }
+});
+
 /* Administrator API: all endpoints require a current active admin account. */
 const adminRouter = express.Router();
 adminRouter.get('/overview', async (req, res) => {
@@ -781,6 +833,84 @@ adminRouter.patch('/users/:id/status', async (req, res) => {
     } finally {
         client.release();
     }
+});
+adminRouter.put('/users/:id', async (req, res) => {
+    const id = Number(req.params.id);
+    const fullName = String(req.body.full_name || '').trim();
+    const email = String(req.body.email || '').trim().toLowerCase();
+    const role = String(req.body.role || '');
+    if (!Number.isInteger(id) || id < 1 || !fullName || fullName.length > 150 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !['volunteer','organization','admin'].includes(role)) {
+        return res.status(400).json({ message: 'Provide a valid name, email, and account type.' });
+    }
+    try {
+        if (id === Number(req.user.id) && role !== 'admin') return res.status(400).json({ message: 'You cannot remove your own administrator role.' });
+        const result = await pool.query('UPDATE users SET full_name=$1,email=$2,role=$3 WHERE id=$4 RETURNING id,full_name,email,role,is_active,created_at', [fullName,email,role,id]);
+        if (!result.rowCount) return res.status(404).json({ message: 'User not found.' });
+        res.json({ message: 'User details updated.', user: result.rows[0] });
+    } catch (error) {
+        if (error.code === '23505') return res.status(409).json({ message: 'That email address is already in use.' });
+        console.error(error.message);
+        res.status(500).json({ message: 'Could not update user.' });
+    }
+});
+adminRouter.delete('/users/:id', async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return res.status(400).json({ message: 'Invalid user ID.' });
+    if (id === Number(req.user.id)) return res.status(400).json({ message: 'You cannot delete your own administrator account.' });
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const target = await client.query('SELECT id,role,is_active FROM users WHERE id=$1 FOR UPDATE', [id]);
+        if (!target.rowCount) { await client.query('ROLLBACK'); return res.status(404).json({ message: 'User not found.' }); }
+        if (target.rows[0].role === 'admin' && target.rows[0].is_active) {
+            const admins = await client.query("SELECT COUNT(*)::int AS total FROM users WHERE role='admin' AND is_active=TRUE");
+            if (admins.rows[0].total <= 1) { await client.query('ROLLBACK'); return res.status(400).json({ message: 'The last active administrator cannot be deleted.' }); }
+        }
+        await client.query('DELETE FROM users WHERE id=$1', [id]);
+        await client.query('COMMIT');
+        res.json({ message: 'User account and associated records deleted.' });
+    } catch (error) {
+        await client.query('ROLLBACK');
+        console.error(error.message);
+        res.status(500).json({ message: 'Could not delete user.' });
+    } finally { client.release(); }
+});
+adminRouter.put('/opportunities/:id', async (req, res) => {
+    const id = Number(req.params.id);
+    const { title, description, location, category, event_date } = req.body;
+    const slots = Number(req.body.slots);
+    if (!Number.isInteger(id) || id < 1 || !title || !description || !location || !category || !event_date || !Number.isInteger(slots) || slots < 1 || slots > 10000) {
+        return res.status(400).json({ message: 'Complete all opportunity fields with valid values.' });
+    }
+    try {
+        const result = await pool.query('UPDATE opportunities SET title=$1,description=$2,location=$3,category=$4,event_date=$5,slots=$6 WHERE id=$7 RETURNING *', [String(title).trim(),String(description).trim(),String(location).trim(),String(category).trim(),event_date,slots,id]);
+        if (!result.rowCount) return res.status(404).json({ message: 'Opportunity not found.' });
+        res.json({ message: 'Opportunity updated.', opportunity: result.rows[0] });
+    } catch (error) { console.error(error.message); res.status(500).json({ message: 'Could not update opportunity.' }); }
+});
+adminRouter.get('/applications', async (req, res) => {
+    try {
+        const result = await pool.query(`SELECT a.id,a.status,a.created_at,o.id AS opportunity_id,o.title AS opportunity_title,v.full_name AS volunteer_name,v.email AS volunteer_email,u.full_name AS organization_name
+            FROM applications a JOIN opportunities o ON o.id=a.opportunity_id JOIN users v ON v.id=a.volunteer_id JOIN users u ON u.id=o.organization_id
+            ORDER BY a.created_at DESC LIMIT 500`);
+        res.json({ applications: result.rows });
+    } catch (error) { console.error(error.message); res.status(500).json({ message: 'Could not load applications.' }); }
+});
+adminRouter.patch('/applications/:id/status', async (req, res) => {
+    const status = String(req.body.status || '');
+    if (!['pending','accepted','rejected'].includes(status)) return res.status(400).json({ message: 'Choose a valid application status.' });
+    try {
+        const result = await pool.query('UPDATE applications SET status=$1 WHERE id=$2 RETURNING *', [status,req.params.id]);
+        if (!result.rowCount) return res.status(404).json({ message: 'Application not found.' });
+        res.json({ message: 'Application status updated.', application: result.rows[0] });
+    } catch (error) { console.error(error.message); res.status(500).json({ message: 'Could not update application.' }); }
+});
+adminRouter.delete('/applications/:id', async (req, res) => {
+    try {
+        const result = await pool.query('DELETE FROM applications WHERE id=$1 RETURNING id', [req.params.id]);
+        if (!result.rowCount) return res.status(404).json({ message: 'Application not found.' });
+        res.json({ message: 'Application deleted.' });
+    } catch (error) { console.error(error.message); res.status(500).json({ message: 'Could not delete application.' }); }
 });
 adminRouter.get('/opportunities', async (req, res) => {
     try {
