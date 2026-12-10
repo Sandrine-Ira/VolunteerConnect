@@ -1183,3 +1183,5 @@ textarea {
 .status-pill.active{background:#e5f5eb;color:#187342}.status-pill.inactive{background:#fff0e9;color:#a34724}
 .button-small{padding:8px 12px;font-size:12px}.danger-button{color:#a34724;border-color:#e9c7b8}
 @media(max-width:700px){.admin-panel{padding:16px;margin:16px 0}.admin-header{align-items:flex-start;gap:16px;flex-direction:column}.admin-header .button{width:100%}}
+
+.profile-panel{margin:0 0 35px}.profile-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 18px;max-width:850px}.profile-form label{margin-top:14px}.profile-form button,.profile-form .form-message{grid-column:1/-1;justify-self:start}.admin-table select{min-width:115px;padding:8px;font-size:12px}.admin-table .button{margin:2px}@media(max-width:650px){.profile-form{grid-template-columns:1fr}.profile-form button,.profile-form .form-message{grid-column:auto}}
