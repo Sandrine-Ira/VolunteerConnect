@@ -6,9 +6,41 @@ const path = require('path');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const pool = require('./db');
+const client = require('prom-client');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+
+// ---------- PROMETHEUS MONITORING ----------
+
+const register = new client.Registry();
+
+client.collectDefaultMetrics({
+    register,
+    prefix: 'volunteerconnect_'
+});
+
+const httpRequestsTotal = new client.Counter({
+    name: 'volunteerconnect_http_requests_total',
+    help: 'Total number of HTTP requests',
+    labelNames: ['method', 'status_code']
+});
+
+const httpRequestDuration = new client.Histogram({
+    name: 'volunteerconnect_http_request_duration_seconds',
+    help: 'HTTP request response time in seconds',
+    labelNames: ['method', 'status_code'],
+    buckets: [0.1, 0.3, 0.5, 1, 2, 5]
+});
+
+const activeHttpRequests = new client.Gauge({
+    name: 'volunteerconnect_http_active_requests',
+    help: 'Number of HTTP requests currently being processed'
+});
+
+register.registerMetric(httpRequestsTotal);
+register.registerMetric(httpRequestDuration);
+register.registerMetric(activeHttpRequests);
 const SESSION_SECRET =
     process.env.SESSION_SECRET || 'development-only-change-this-secret';
 
@@ -17,6 +49,46 @@ const SESSION_DURATION = 7 * 24 * 60 * 60 * 1000;
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+// Track HTTP request metrics. The /metrics endpoint is excluded so that
+// Prometheus scraping does not inflate the application request counters.
+app.use((req, res, next) => {
+    if (req.path === '/metrics') {
+        return next();
+    }
+
+    activeHttpRequests.inc();
+    const startTime = process.hrtime.bigint();
+
+    res.on('finish', () => {
+        activeHttpRequests.dec();
+
+        const duration =
+            Number(process.hrtime.bigint() - startTime) / 1e9;
+
+        const labels = {
+            method: req.method,
+            status_code: String(res.statusCode)
+        };
+
+        httpRequestsTotal.inc(labels);
+        httpRequestDuration.observe(labels, duration);
+    });
+
+    next();
+});
+
+// Prometheus metrics endpoint.
+app.get('/metrics', async (req, res) => {
+    try {
+        res.set('Content-Type', register.contentType);
+        res.end(await register.metrics());
+    } catch (error) {
+        console.error('Metrics collection failed:', error.message);
+        res.status(500).end('Unable to collect metrics');
+    }
+});
+
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ---------- SESSION HELPERS ----------
